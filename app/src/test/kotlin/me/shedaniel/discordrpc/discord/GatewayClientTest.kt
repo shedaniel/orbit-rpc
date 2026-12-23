@@ -112,13 +112,13 @@ class GatewayClientTest {
         server.shutdown()
     }
 
-    private fun client(settings: DiscordSettings = DiscordSettings()) = GatewayClient(
+    private fun client(settings: DiscordSettings = DiscordSettings(), verify: (suspend (String) -> Boolean?)? = null) = GatewayClient(
         http = Http(recorder),
         meter = recorder,
         scope = scope,
         settings = { settings },
         gatewayUrl = server.url("/").toString().replace("http://", "ws://"),
-        device = "Test Phone",
+        verifyToken = verify,
     )
 
     private fun activity(name: String) = ResolvedActivity(
@@ -147,7 +147,7 @@ class GatewayClientTest {
         assertEquals(0, d["intents"]!!.jsonPrimitive.int)
         assertEquals(false, d["compress"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(50, d["large_threshold"]!!.jsonPrimitive.int)
-        assertEquals("Discord Android", d["properties"]!!.jsonObject["browser"]!!.jsonPrimitive.content)
+        assertEquals("Android Chrome", d["properties"]!!.jsonObject["browser"]!!.jsonPrimitive.content)
         // The first activity rides along in IDENTIFY.
         assertEquals(listOf("A"), d["presence"]!!.jsonObject["activities"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
 
@@ -192,19 +192,38 @@ class GatewayClientTest {
 
     @Test
     fun authFailureIsFatalUntilTokenChanges() = runBlocking {
-        server.enqueue(MockResponse().withWebSocketUpgrade(FakeGateway(0) { ws, _ -> ws.close(4004, "Authentication failed.") }))
-        val gw = client()
+        // Lean identify 4004s, the plain retry 4004s too, and REST confirms the token is bad.
+        repeat(2) { i -> server.enqueue(MockResponse().withWebSocketUpgrade(FakeGateway(i) { ws, _ -> ws.close(4004, "Authentication failed.") })) }
+        var checks = 0
+        val gw = client(verify = { checks++; false })
         gw.setActivities("bad", listOf(activity("A")), OnlineStatus.ONLINE, true, "")
-        assertEquals(2, next().second.op())
-        val st = withTimeout(10_000) { gw.status.first { it is GatewayStatus.Failed } } as GatewayStatus.Failed
+        val (_, lean) = next()
+        assertEquals(2, lean.op())
+        assertTrue("intents" in lean.d())
+        val (_, plain) = next()
+        assertEquals(2, plain.op())
+        assertFalse("intents" in plain.d())
+        val st = withTimeout(10_000) { gw.status.first { it is GatewayStatus.Failed && it.fatal } } as GatewayStatus.Failed
         assertEquals(4004, st.code)
-        assertTrue(st.fatal)
+        assertEquals(1, checks)
         // Same token: ignored, no new connection.
         gw.setActivities("bad", listOf(activity("B")), OnlineStatus.ONLINE, true, "")
         delay(500)
-        assertEquals(1, server.requestCount)
+        assertEquals(2, server.requestCount)
         gw.disconnect()
         assertTrue((gw.status.value as GatewayStatus.Failed).fatal)
+    }
+
+    @Test
+    fun gateway4004WithWorkingTokenIsNotFatal() = runBlocking {
+        repeat(2) { i -> server.enqueue(MockResponse().withWebSocketUpgrade(FakeGateway(i) { ws, _ -> ws.close(4004, "Authentication failed.") })) }
+        val gw = client(verify = { true })
+        gw.setActivities("tok", listOf(activity("A")), OnlineStatus.ONLINE, true, "")
+        next(); next()
+        val st = withTimeout(10_000) { gw.status.first { it is GatewayStatus.Failed } } as GatewayStatus.Failed
+        assertFalse("REST says the token works: keep it and retry later", st.fatal)
+        assertTrue(st.retryAtMs != null)
+        gw.disconnect()
     }
 
     @Test
@@ -215,6 +234,8 @@ class GatewayClientTest {
         gw.setActivities("tok", listOf(activity("A")), OnlineStatus.ONLINE, true, "")
         val (_, first) = next()
         assertEquals(0, first.d()["intents"]!!.jsonPrimitive.int)
+        // The token's own client identity, never a made-up "Discord Android".
+        assertEquals("Android Chrome", first.d()["properties"]!!.jsonObject["browser"]!!.jsonPrimitive.content)
         val (c, second) = next()
         assertEquals(1, c)
         assertEquals(2, second.op())

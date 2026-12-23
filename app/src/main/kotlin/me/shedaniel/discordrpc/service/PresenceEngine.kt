@@ -97,6 +97,15 @@ class PresenceEngine(
     /** When the presence last became empty (for the idle disconnect); null while something is shown. */
     private var idleSince: Long? = null
 
+    init {
+        // While stopped nothing else updates the connection: keep it in step with sign-in / sign-out.
+        scope.launch {
+            tokens.token.collect { t ->
+                if (job == null) _state.update { it.copy(connection = if (t == null) ConnectionState.LoggedOut else ConnectionState.Paused(PauseReason.DISABLED)) }
+            }
+        }
+    }
+
     fun start() {
         if (job != null) return
         EventLog.i("Engine", "Starting")

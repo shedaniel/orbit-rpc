@@ -26,20 +26,30 @@ class TokenStore(context: Context) {
     private val _token = MutableStateFlow(load())
     val token: StateFlow<String?> = _token.asStateFlow()
 
+    private val _identity = MutableStateFlow(if (_token.value != null) loadIdentity() else null)
+
+    /** The client identity the token was created with (falls back to our login WebView's). */
+    fun identity(): ClientIdentity = _identity.value ?: ClientIdentity.FALLBACK
+
     private val _user = MutableStateFlow(if (_token.value != null) loadUser() else null)
     val user: StateFlow<DiscordUser?> = _user.asStateFlow()
 
     /** Stores a new token (null = log out, which also forgets the user). */
-    fun setToken(token: String?) {
+    fun setToken(token: String?, identity: ClientIdentity? = null) {
         val t = token?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }
         if (t == null) {
-            prefs.edit().remove(KEY_TOKEN).remove(KEY_USER).apply()
+            prefs.edit().remove(KEY_TOKEN).remove(KEY_USER).remove(KEY_IDENTITY).apply()
+            _identity.value = null
             _user.value = null
             _token.value = null
             return
         }
         if (t != _token.value) {
-            prefs.edit().putString(KEY_TOKEN, encrypt(t)).remove(KEY_USER).apply()
+            val e = prefs.edit().putString(KEY_TOKEN, encrypt(t)).remove(KEY_USER)
+            if (identity != null) e.putString(KEY_IDENTITY, AppJson.encodeToString(ClientIdentity.serializer(), identity)) else e.remove(KEY_IDENTITY)
+            e.apply()
+            // Before the token: whoever reacts to the new token must already see its identity.
+            _identity.value = identity
             _user.value = null
             _token.value = t
         }
@@ -61,6 +71,10 @@ class TokenStore(context: Context) {
             prefs.edit().remove(KEY_TOKEN).remove(KEY_USER).apply()
             null
         }
+    }
+
+    private fun loadIdentity(): ClientIdentity? = prefs.getString(KEY_IDENTITY, null)?.let {
+        runCatching { AppJson.decodeFromString(ClientIdentity.serializer(), it) }.getOrNull()
     }
 
     private fun loadUser(): DiscordUser? = prefs.getString(KEY_USER, null)?.let {
@@ -104,5 +118,6 @@ class TokenStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_TOKEN = "token"
         const val KEY_USER = "user"
+        const val KEY_IDENTITY = "identity"
     }
 }

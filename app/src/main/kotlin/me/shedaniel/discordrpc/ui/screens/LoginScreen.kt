@@ -19,12 +19,15 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.shedaniel.discordrpc.R
 import me.shedaniel.discordrpc.core.util.EventLog
+import me.shedaniel.discordrpc.discord.ClientIdentity
 import me.shedaniel.discordrpc.discord.DiscordLoginWebView
 import me.shedaniel.discordrpc.graph
 import me.shedaniel.discordrpc.ui.nav.LocalNavigator
@@ -54,23 +58,31 @@ fun LoginScreen() {
     var verifying by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
     val invalidText = stringResource(R.string.login_invalid)
 
-    fun accept(token: String) {
+    fun accept(token: String, identity: ClientIdentity?) {
         val t = token.trim().trim('"')
         if (t.isBlank() || verifying) return
         verifying = true
         scope.launch {
-            val result = graph.rest.me(t)
+            // Check it as the client that created it; any other identity can get the fresh token killed.
+            val result = graph.rest.me(t, identity ?: ClientIdentity.FALLBACK)
             val failure = result.exceptionOrNull()
             // Only reject when Discord says the token is bad; network trouble shouldn't block sign-in.
             if (failure is me.shedaniel.discordrpc.discord.DiscordHttpException && (failure.code == 401 || failure.code == 403)) {
                 haptics.reject()
                 error = invalidText
                 verifying = false
+                if (!manual) {
+                    // Came from the web page: start it over rather than leaving a blank view.
+                    attempt++
+                    snackbar.showSnackbar(invalidText)
+                }
                 return@launch
             }
-            graph.tokens.setToken(t)
+            graph.tokens.setToken(t, identity)
             result.getOrNull()?.let { graph.tokens.setUser(it) }
             EventLog.i("Login", "Signed in" + (result.getOrNull()?.let { " as ${it.username}" } ?: ""))
             haptics.confirm()
@@ -94,13 +106,16 @@ fun LoginScreen() {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
-            DiscordLoginWebView(
-                modifier = Modifier.fillMaxSize(),
-                onToken = ::accept,
-                onLoadingChange = { loading = it },
-            )
+            key(attempt) {
+                DiscordLoginWebView(
+                    modifier = Modifier.fillMaxSize(),
+                    onToken = { t, id -> accept(t, id) },
+                    onLoadingChange = { loading = it },
+                )
+            }
             AnimatedVisibility(loading || verifying, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = if (verifying) 0.92f else 0.6f)), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
@@ -127,7 +142,7 @@ fun LoginScreen() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
-            confirmButton = { TextButton(onClick = { accept(value) }, enabled = value.isNotBlank()) { Text(stringResource(R.string.login_sign_in)) } },
+            confirmButton = { TextButton(onClick = { accept(value, null) }, enabled = value.isNotBlank()) { Text(stringResource(R.string.login_sign_in)) } },
             dismissButton = { TextButton(onClick = { manual = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }

@@ -99,6 +99,7 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
     val state by graph.engine.state.collectAsStateWithLifecycle()
     val settings by graph.settings.collectAsStateWithLifecycle()
     val user by graph.tokens.user.collectAsStateWithLifecycle()
+    val token by graph.tokens.token.collectAsStateWithLifecycle()
     val history by graph.networkMeter.history.collectAsStateWithLifecycle()
 
     // Permissions can change behind our back (system settings), so re-check on every resume.
@@ -150,7 +151,7 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
         // Master switch: shape morphs between pill (on) and square (off). Signed out: sign in instead.
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val h = ButtonDefaults.MediumContainerHeight
-            if (state.connection is ConnectionState.LoggedOut || (state.connection as? ConnectionState.Paused)?.reason == PauseReason.TOKEN_INVALID) {
+            if (token == null || (settings.enabled && (state.connection as? ConnectionState.Paused)?.reason == PauseReason.TOKEN_INVALID)) {
                 Button(
                     onClick = { haptics.press(); nav.push(Route.Login) },
                     modifier = Modifier.heightIn(min = h),

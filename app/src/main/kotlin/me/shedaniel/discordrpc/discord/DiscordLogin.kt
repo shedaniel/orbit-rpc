@@ -36,7 +36,7 @@ private const val TOKEN_JS =
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun DiscordLoginWebView(modifier: Modifier, onToken: (String) -> Unit, onLoadingChange: (Boolean) -> Unit = {}) {
+fun DiscordLoginWebView(modifier: Modifier, onToken: (String, ClientIdentity?) -> Unit, onLoadingChange: (Boolean) -> Unit = {}) {
     val tokenCb by rememberUpdatedState(onToken)
     val loadingCb by rememberUpdatedState(onLoadingChange)
     val state = remember { LoginState() }
@@ -68,6 +68,43 @@ fun DiscordLoginWebView(modifier: Modifier, onToken: (String) -> Unit, onLoading
 
                     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = check(view, url)
 
+                    // Remember who the web client says it is: the token is bound to this identity, and we must
+                    // present the same one later (REST + gateway) or Discord invalidates it.
+                    override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                        val host = request.url.host
+                        if (host == "discord.com" || host?.endsWith(".discord.com") == true) {
+                            val headers = request.requestHeaders
+                            val xsp = headers.entries.firstOrNull { it.key.equals("X-Super-Properties", ignoreCase = true) }?.value
+                            val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: Http.BROWSER_USER_AGENT
+                            val id = ClientIdentity.fromHeader(ua, xsp)
+                            if (id != null && !state.done) {
+                                // The login request's identity is the one the token is minted for; keep it once seen.
+                                val isLogin = request.url.path?.contains("/auth/") == true
+                                if (isLogin || !state.identityFromLogin) {
+                                    if (state.identity == null) {
+                                        val p = id.properties()
+                                        EventLog.d("Auth", "Web client identity: ${p["browser"]} on ${p["os"]}, build ${p["client_build_number"]}")
+                                    }
+                                    state.identity = id
+                                    if (isLogin) state.identityFromLogin = true
+                                }
+                            }
+                        }
+                        return null
+                    }
+
+                    private fun deliver(view: WebView, token: String, via: String) {
+                        state.done = true
+                        view.stopLoading()
+                        view.loadUrl("about:blank")
+                        view.clearCache(true)
+                        view.clearHistory()
+                        clearWebData()
+                        val id = state.identity
+                        EventLog.i("Auth", "Logged in through Discord web ($via)" + if (id == null) ", client identity not seen" else "")
+                        tokenCb(token, id)
+                    }
+
                     private fun check(view: WebView, url: String?) {
                         if (state.done || state.polling || !isLoggedInUrl(url)) return
                         state.polling = true
@@ -80,14 +117,7 @@ fun DiscordLoginWebView(modifier: Modifier, onToken: (String) -> Unit, onLoading
                             if (state.done) return@evaluateJavascript
                             val token = parseTokenResult(raw)
                             if (token != null) {
-                                state.done = true
-                                view.stopLoading()
-                                view.loadUrl("about:blank")
-                                view.clearCache(true)
-                                view.clearHistory()
-                                clearWebData()
-                                EventLog.i("Auth", "Logged in through Discord web")
-                                tokenCb(token)
+                                deliver(view, token, "storage")
                             } else if (attempt < 20) {
                                 state.handler.postDelayed({ poll(view, attempt + 1) }, 500)
                             } else {
@@ -125,6 +155,8 @@ fun DiscordLoginWebView(modifier: Modifier, onToken: (String) -> Unit, onLoading
 private class LoginState {
     @Volatile var done = false
     var polling = false
+    @Volatile var identity: ClientIdentity? = null
+    @Volatile var identityFromLogin = false
     val handler = Handler(Looper.getMainLooper())
 }
 

@@ -1,6 +1,5 @@
 package me.shedaniel.discordrpc.discord
 
-import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -63,9 +62,12 @@ class GatewayClient(
     private val settings: () -> DiscordSettings,
     private val conditions: StateFlow<NetworkConditions>? = null,
     private val gatewayUrl: String = DEFAULT_GATEWAY,
-    private val device: String = defaultDevice(),
     private val resumeWindowMs: Long = RESUME_WINDOW_MS,
     private val random: Random = Random.Default,
+    /** Second opinion on a 4004: true = the token works over REST, false = it doesn't, null = couldn't tell. */
+    private val verifyToken: (suspend (String) -> Boolean?)? = null,
+    /** Who we present as (IDENTIFY properties, upgrade UA); must match the client the token came from. */
+    private val identity: () -> ClientIdentity = { ClientIdentity.FALLBACK },
 ) : DiscordSession {
 
     private val client: OkHttpClient = http.client(TrafficCategory.GATEWAY).newBuilder()
@@ -97,6 +99,8 @@ class GatewayClient(
     private var identifiedLean = false
     private var leanRejected = false
     private var leanInvalidSessions = 0
+    /** One REST check per token after a 4004; reset on READY or a new token. */
+    private var verifiedOnce = false
     private var session: Session? = null
     private var user: DiscordUser? = null
 
@@ -151,6 +155,7 @@ class GatewayClient(
         class Opened(val gen: Int, val extensions: String?) : Ev
         class Msg(val gen: Int, val m: Incoming) : Ev
         class Closed(val gen: Int, val code: Int?, val reason: String) : Ev
+        class Verified(val token: String, val valid: Boolean?) : Ev
         class HeartbeatDue(val gen: Int) : Ev
         class IdentifyNow(val gen: Int) : Ev
         class ConnectTimeout(val gen: Int) : Ev
@@ -213,6 +218,7 @@ class GatewayClient(
                 flush()
             }
             is Ev.Net -> onNetwork(ev.c)
+            is Ev.Verified -> onVerified(ev)
         }
     }
 
@@ -226,6 +232,8 @@ class GatewayClient(
                 user = null
             }
             token = ev.token
+            verifiedOnce = false
+            leanRejected = false
             if (fatalToken != null && fatalToken != ev.token) fatalToken = null
             if (_status.value is GatewayStatus.Failed) _status.value = GatewayStatus.Closed
         }
@@ -304,7 +312,7 @@ class GatewayClient(
         socketRx = 0
         if (_status.value !is GatewayStatus.Connecting) _status.value = GatewayStatus.Connecting
         EventLog.i(TAG, "Connecting (${if (resume) "resume" else "identify"}${if (compress) ", zlib" else ""})")
-        val request = Request.Builder().url(url).header("User-Agent", Http.BROWSER_USER_AGENT).build()
+        val request = Request.Builder().url(url).header("User-Agent", identity().userAgent).header("Origin", "https://discord.com").build()
         ws = client.newWebSocket(request, Listener(myGen, compress))
         connectTimeoutJob?.cancel()
         connectTimeoutJob = scope.launch {
@@ -353,10 +361,21 @@ class GatewayClient(
         }
         when (code) {
             4004 -> {
-                fatalToken = token
                 session = null
-                EventLog.e(TAG, "Discord rejected the token (4004)")
-                _status.value = GatewayStatus.Failed(4004, "Authentication failed", fatal = true, retryAtMs = null)
+                val tok = token
+                if (wasIdentifying && wasLean && !leanRejected) {
+                    // Some accounts reject the lean identify with 4004 rather than 4013/4014.
+                    leanRejected = true
+                    EventLog.w(TAG, "Gateway rejected lean identify (4004); retrying a plain identify")
+                    connect()
+                } else if (verifyToken != null && tok != null && !verifiedOnce) {
+                    // Don't throw the user out on the gateway's word alone: ask the REST API too.
+                    verifiedOnce = true
+                    _status.value = GatewayStatus.Connecting
+                    scope.launch { events.send(Ev.Verified(tok, runCatching { verifyToken.invoke(tok) }.getOrNull())) }
+                } else {
+                    failToken()
+                }
             }
             4010, 4011, 4012, 4013, 4014 -> {
                 session = null
@@ -376,6 +395,26 @@ class GatewayClient(
                 scheduleReconnect(code, "Closed by Discord")
             }
             else -> scheduleReconnect(code, if (code == null) reason.ifBlank { "Connection lost" } else "Disconnected ($code)")
+        }
+    }
+
+    private fun failToken() {
+        fatalToken = token
+        session = null
+        EventLog.e(TAG, "Discord rejected the token (4004)")
+        _status.value = GatewayStatus.Failed(4004, "Authentication failed", fatal = true, retryAtMs = null)
+    }
+
+    private fun onVerified(ev: Ev.Verified) {
+        if (ev.token != token || !wanted || ws != null) return
+        when (ev.valid) {
+            false -> failToken()
+            true -> {
+                EventLog.w(TAG, "Gateway said 4004 but the token works over REST; retrying later")
+                attempts = maxOf(attempts, 4)
+                scheduleReconnect(4004, "Gateway refused the session (4004)")
+            }
+            null -> scheduleReconnect(4004, "Could not verify the session")
         }
     }
 
@@ -424,6 +463,7 @@ class GatewayClient(
                 user = u
                 awaitingReady = false
                 leanInvalidSessions = 0
+                verifiedOnce = false
                 // Backoff resets only once the session has proven stable (see scheduleReconnect).
                 readyAt = System.currentTimeMillis()
                 EventLog.i(TAG, "READY as ${u.username}: ${kb(m.compressed)} on the wire, ${kb(m.inflated)} inflated${if (identifiedLean) ", lean" else ""}")
@@ -510,7 +550,7 @@ class GatewayClient(
         session = null
         identifiedLean = lean
         awaitingReady = true
-        val text = identifyPayload(tok, desired, lean, device)
+        val text = identifyPayload(tok, desired, lean, identity().properties())
         lastSent = desired
         lastSentHasActivities = desiredHasActivities
         sendText(text)
@@ -695,16 +735,12 @@ class GatewayClient(
             return "$b/?v=10&encoding=json" + if (compress) "&compress=zlib-stream" else ""
         }
 
-        fun identifyPayload(token: String, presence: String, lean: Boolean, device: String): String {
+        /** [properties] must be the token's own client identity: Discord kills tokens presented by another client. */
+        fun identifyPayload(token: String, presence: String, lean: Boolean, properties: JsonObject): String {
             val d = buildJsonObject {
                 put("token", token)
                 if (lean) put("capabilities", LEAN_CAPABILITIES)
-                putJsonObject("properties") {
-                    put("os", "Android")
-                    put("browser", "Discord Android")
-                    put("device", device)
-                    put("system_locale", java.util.Locale.getDefault().toLanguageTag())
-                }
+                put("properties", properties)
                 put("presence", json.parseToJsonElement(presence))
                 put("compress", false)
                 put("large_threshold", 50)
@@ -726,6 +762,5 @@ class GatewayClient(
 
         private fun kb(n: Int) = if (n < 1024) "$n B" else "%.1f KB".format(n / 1024.0)
 
-        fun defaultDevice(): String = runCatching { Build.MODEL }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Android"
     }
 }

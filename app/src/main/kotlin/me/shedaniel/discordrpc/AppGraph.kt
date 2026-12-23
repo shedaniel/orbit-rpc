@@ -14,6 +14,7 @@ import me.shedaniel.discordrpc.discord.DiscordAssetResolver
 import me.shedaniel.discordrpc.discord.DiscordRest
 import me.shedaniel.discordrpc.discord.GatewayClient
 import me.shedaniel.discordrpc.discord.TokenStore
+import me.shedaniel.discordrpc.discord.DiscordHttpException
 import me.shedaniel.discordrpc.net.Http
 import me.shedaniel.discordrpc.net.NetworkMeter
 import me.shedaniel.discordrpc.net.NetworkMonitor
@@ -38,8 +39,14 @@ class AppGraph(val context: Context) {
     val http = Http(networkMeter)
 
     val tokens = TokenStore(context)
-    val rest = DiscordRest(http)
-    val gateway = GatewayClient(http, networkMeter, scope, { settingsStore.value.discord }, networkMonitor.conditions)
+    val rest = DiscordRest(http, identity = { tokens.identity() })
+    val gateway = GatewayClient(
+        http, networkMeter, scope, { settingsStore.value.discord }, networkMonitor.conditions,
+        identity = { tokens.identity() },
+        verifyToken = { t ->
+            rest.me(t).fold({ true }, { e -> if (e is DiscordHttpException && e.code == 401) false else null })
+        },
+    )
 
     val catalog = AppCatalog(context, scope)
     val assets = DiscordAssetResolver(context, http, catalog, scope) { settingsStore.value.images }

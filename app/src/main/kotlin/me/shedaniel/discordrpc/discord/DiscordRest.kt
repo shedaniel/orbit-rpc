@@ -21,13 +21,18 @@ import java.io.IOException
 class DiscordHttpException(val code: Int, message: String) : IOException(message)
 
 /** The handful of Discord REST calls we need. */
-class DiscordRest(http: Http, private val baseUrl: String = "https://discord.com") {
+class DiscordRest(
+    http: Http,
+    private val baseUrl: String = "https://discord.com",
+    /** Who we present as; must match the client the token came from. */
+    private val identity: () -> ClientIdentity = { ClientIdentity.FALLBACK },
+) {
     private val client = http.client(TrafficCategory.DISCORD_API)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     /** GET /users/@me — validates a token and returns its user. */
-    suspend fun me(token: String): Result<DiscordUser> = runCatching {
-        val body = call(Request.Builder().url("$baseUrl/api/v10/users/@me").header("Authorization", token).get().build())
+    suspend fun me(token: String, as_: ClientIdentity = identity()): Result<DiscordUser> = runCatching {
+        val body = call(Request.Builder().url("$baseUrl/api/v9/users/@me").header("Authorization", token).get().build(), as_)
         val u = json.decodeFromString(UserDto.serializer(), body)
         DiscordUser(u.id, u.username, u.globalName, u.avatar)
     }
@@ -45,6 +50,7 @@ class DiscordRest(http: Http, private val baseUrl: String = "https://discord.com
                 .header("Authorization", token)
                 .post(payload.toRequestBody(JSON))
                 .build(),
+            identity(),
         )
         val items = json.decodeFromString(ListSerializer(ExternalAssetDto.serializer()), body)
         val byUrl = items.filter { it.url != null }.associateBy { it.url }
@@ -54,10 +60,12 @@ class DiscordRest(http: Http, private val baseUrl: String = "https://discord.com
         }
     }
 
-    private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
+    private suspend fun call(request: Request, id: ClientIdentity): String = withContext(Dispatchers.IO) {
         val req = request.newBuilder()
-            .header("User-Agent", Http.BROWSER_USER_AGENT)
-            .header("Accept", "application/json")
+            .header("User-Agent", id.userAgent)
+            .header("X-Super-Properties", id.superProperties)
+            .header("X-Discord-Locale", java.util.Locale.getDefault().toLanguageTag())
+            .header("Accept", "*/*")
             .build()
         client.newCall(req).execute().use { r ->
             val text = r.body.string()

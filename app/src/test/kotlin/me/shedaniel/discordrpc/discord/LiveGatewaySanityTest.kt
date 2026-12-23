@@ -55,7 +55,7 @@ class LiveGatewaySanityTest {
                 val d = inflater.feed(bytes.toByteArray())
                 log.appendLine("binary frame ${bytes.size} B -> ${d?.uncompressedBytes} B: ${d?.text?.take(120)}")
                 if (d != null && d.text.contains("\"op\":10")) {
-                    val identify = GatewayClient.identifyPayload("invalid.token.value", PresenceJson.presence(emptyList(), OnlineStatus.ONLINE, true, "").toString(), true, "Test")
+                    val identify = GatewayClient.identifyPayload("invalid.token.value", PresenceJson.presence(emptyList(), OnlineStatus.ONLINE, true, "").toString(), true, ClientIdentity.fallbackProperties("Test"))
                     log.appendLine("sent identify ${identify.length} B")
                     webSocket.send(identify)
                 }
@@ -98,7 +98,7 @@ class LiveGatewaySanityTest {
         val rx = rxTotal
         val tx = txTotal
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val gw = GatewayClient(Http(rec), rec, scope, { DiscordSettings() }, device = "Test")
+        val gw = GatewayClient(Http(rec), rec, scope, { DiscordSettings() })
         val act = ResolvedActivity(PresenceActivity("r", "s", ActivityType.PLAYING, "Test"), null, null)
         gw.setActivities("invalid.token.value", listOf(act), OnlineStatus.ONLINE, true, "")
         val st = withTimeout(20_000) { gw.status.first { it is GatewayStatus.Failed } } as GatewayStatus.Failed
