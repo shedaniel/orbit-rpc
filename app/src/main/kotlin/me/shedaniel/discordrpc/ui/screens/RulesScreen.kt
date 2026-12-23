@@ -1,6 +1,22 @@
 package me.shedaniel.discordrpc.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Rule
+import androidx.compose.material3.MaterialShapes
+import me.shedaniel.discordrpc.ui.components.readableWidth
+import me.shedaniel.discordrpc.ui.components.useTwoPanes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -78,8 +94,63 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
 fun RulesScreen(contentPadding: PaddingValues) {
-    val graph = LocalContext.current.graph
     val nav = LocalNavigator.current
+    if (!useTwoPanes()) {
+        // One pane: the editor opens on top (growing out of the card).
+        Box(Modifier.fillMaxSize().readableWidth()) { RulesList(contentPadding, selectedId = null, onOpen = { nav.push(it) }) }
+        return
+    }
+    // Expanded width: list-detail. The list keeps a fixed width; the editor fills the rest.
+    var open by rememberSaveable { mutableStateOf(false) }
+    var selId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selPreset by rememberSaveable { mutableStateOf<String?>(null) }
+    val selection = if (open) Route.RuleEditor(selId, selPreset) else null
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.width(ListPaneWidth).fillMaxHeight()) {
+            RulesList(contentPadding, selectedId = selId.takeIf { open }, onOpen = { r -> selId = r.id; selPreset = r.preset; open = true })
+        }
+        // The list has 16dp of its own padding; with this the panes sit 24dp apart.
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surfaceContainerLow,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 8.dp, end = 24.dp, bottom = 24.dp + contentPadding.calculateBottomPadding()),
+        ) {
+            val enter = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val exit = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = selection,
+                transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) },
+                label = "detail",
+            ) { sel ->
+                if (sel == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ShapeGlyph(
+                            Icons.Rounded.Rule, MaterialShapes.Cookie9Sided, size = 96.dp,
+                            container = scheme.surfaceContainerHighest, content = scheme.outline,
+                        )
+                    }
+                } else {
+                    // The pane is a tonal container: let the editor's "surface" be that tone.
+                    MaterialTheme(colorScheme = scheme.copy(surface = scheme.surfaceContainerLow)) {
+                        RuleEditorScreen(sel, onClose = { open = false })
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val ListPaneWidth = 412.dp
+
+@Composable
+private fun RulesList(contentPadding: PaddingValues, selectedId: String?, onOpen: (Route.RuleEditor) -> Unit) {
+    val graph = LocalContext.current.graph
     val haptics = rememberHaptics()
     val ruleSet by graph.rulesStore.state.collectAsStateWithLifecycle()
     val engine by graph.engine.state.collectAsStateWithLifecycle()
@@ -136,7 +207,8 @@ fun RulesScreen(contentPadding: PaddingValues) {
                                 dragging = dragging,
                                 labelOf = labelOf,
                                 reordering = reorder.isAnyItemDragging,
-                                onClick = { haptics.press(); nav.push(Route.RuleEditor(rule.id)) },
+                                selected = rule.id == selectedId,
+                                onClick = { haptics.press(); onOpen(Route.RuleEditor(rule.id)) },
                                 onToggle = { on ->
                                     haptics.toggle(on)
                                     graph.rulesStore.update { rs -> rs.copy(rules = rs.rules.map { if (it.id == rule.id) it.copy(enabled = on) else it }) }
@@ -202,7 +274,7 @@ fun RulesScreen(contentPadding: PaddingValues) {
                     onClick = {
                         haptics.press()
                         fabExpanded = false
-                        nav.push(Route.RuleEditor(null, preset))
+                        onOpen(Route.RuleEditor(null, preset))
                     },
                     icon = { Icon(icon, null) },
                     text = { Text(stringResource(label)) },
@@ -222,6 +294,7 @@ private fun RuleCard(
     dragging: Boolean,
     labelOf: (String) -> String,
     reordering: Boolean,
+    selected: Boolean = false,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     handle: @Composable () -> Unit,
@@ -242,6 +315,8 @@ private fun RuleCard(
         shape = MaterialTheme.shapes.extraLarge,
         color = container,
         shadowElevation = elevation,
+        // The open rule in a list-detail layout.
+        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, scheme.primary) else null,
         modifier = Modifier.sharedContainer("rule-${rule.id}").fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

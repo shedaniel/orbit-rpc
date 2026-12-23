@@ -7,9 +7,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import me.shedaniel.discordrpc.ui.components.WidthClass
+import me.shedaniel.discordrpc.ui.components.readableWidth
+import me.shedaniel.discordrpc.ui.components.windowWidthClass
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.DataUsage
@@ -51,49 +64,82 @@ fun MainScreen() {
     var tab by rememberSaveable { mutableStateOf(Tab.NOW) }
     val haptics = rememberHaptics()
     BackHandler(enabled = tab != Tab.NOW) { tab = Tab.NOW }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        bottomBar = {
-            ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    val rail = windowWidthClass() != WidthClass.COMPACT
+    val select: (Tab) -> Unit = { t ->
+        if (t != tab) haptics.tick()
+        tab = t
+    }
+    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        if (rail) {
+            // Tablets and unfolded phones: the destinations move to a rail so content keeps the full height.
+            WideNavigationRail(
+                arrangement = Arrangement.Center,
+                colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
                 tabs.forEach { spec ->
                     val selected = tab == spec.tab
-                    ShortNavigationBarItem(
+                    WideNavigationRailItem(
                         selected = selected,
-                        onClick = {
-                            if (!selected) haptics.tick()
-                            tab = spec.tab
-                        },
+                        onClick = { select(spec.tab) },
                         icon = { Icon(if (selected) spec.selectedIcon else spec.icon, contentDescription = null) },
                         label = { Text(stringResource(spec.label)) },
+                        railExpanded = false,
                     )
                 }
             }
-        },
-    ) { padding ->
-        val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-        val fastOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-        AnimatedContent(
-            targetState = tab,
-            // Slide in the direction of the destination tab.
-            transitionSpec = {
-                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                (slideInHorizontally(slide) { dir * it / 5 } + fadeIn(effects)) togetherWith
-                    (slideOutHorizontally(slide) { -dir * it / 5 } + fadeOut(fastOut))
-            },
-            label = "tab",
-            modifier = Modifier.fillMaxSize(),
-        ) { t ->
-            Box(Modifier.fillMaxSize()) {
-                val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
-                when (t) {
-                    Tab.NOW -> HomeScreen(bottom, onOpenTab = { tab = it })
-                    Tab.RULES -> RulesScreen(bottom)
-                    Tab.APPS -> AppsScreen(bottom)
-                    Tab.DATA -> DataScreen(bottom)
+        }
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.weight(1f),
+            bottomBar = {
+                if (!rail) ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    tabs.forEach { spec ->
+                        val selected = tab == spec.tab
+                        ShortNavigationBarItem(
+                            selected = selected,
+                            onClick = { select(spec.tab) },
+                            icon = { Icon(if (selected) spec.selectedIcon else spec.icon, contentDescription = null) },
+                            label = { Text(stringResource(spec.label)) },
+                        )
+                    }
                 }
-            }
+            },
+        ) { padding ->
+            TabContent(tab, rail, padding, onOpenTab = { tab = it })
         }
     }
 }
 
+@Composable
+private fun TabContent(tab: Tab, rail: Boolean, padding: PaddingValues, onOpenTab: (Tab) -> Unit) {
+    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fastOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = tab,
+        // Slide in the direction of the destination tab: sideways next to a bottom bar, vertically next to a rail.
+        transitionSpec = {
+            val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+            if (rail) {
+                (slideInVertically(slide) { dir * it / 8 } + fadeIn(effects)) togetherWith
+                    (slideOutVertically(slide) { -dir * it / 8 } + fadeOut(fastOut))
+            } else {
+                (slideInHorizontally(slide) { dir * it / 5 } + fadeIn(effects)) togetherWith
+                    (slideOutHorizontally(slide) { -dir * it / 5 } + fadeOut(fastOut))
+            }
+        },
+        label = "tab",
+        modifier = Modifier.fillMaxSize(),
+    ) { t ->
+        Box(Modifier.fillMaxSize()) {
+            val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
+            when (t) {
+                Tab.NOW -> HomeScreen(bottom, onOpenTab = onOpenTab)
+                // Lists stay a comfortable width on big screens.
+                Tab.RULES -> RulesScreen(bottom) // list-detail on wide screens
+                Tab.APPS -> Box(Modifier.fillMaxSize().readableWidth()) { AppsScreen(bottom) }
+                Tab.DATA -> Box(if (windowWidthClass() == WidthClass.EXPANDED) Modifier.fillMaxSize().padding(horizontal = 8.dp) else Modifier.fillMaxSize().readableWidth()) { DataScreen(bottom) }
+            }
+        }
+    }
+}

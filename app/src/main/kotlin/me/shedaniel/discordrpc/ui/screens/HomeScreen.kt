@@ -14,6 +14,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import me.shedaniel.discordrpc.ui.components.NarrowWidth
+import me.shedaniel.discordrpc.ui.components.ReadableWidth
+import me.shedaniel.discordrpc.ui.components.readableWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -112,14 +118,7 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
     val mode = heroMode(if (settings.enabled) state.connection else ConnectionState.Paused(PauseReason.DISABLED), activity)
     val preview: (me.shedaniel.discordrpc.core.model.ImageRef) -> String? = { graph.assets.previewUrl(it) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(contentPadding)
-            .padding(bottom = 24.dp),
-    ) {
+    val header: @Composable () -> Unit = {
         // Top row: connection pill + account.
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             StatusPill(settings.enabled, state.connection, activity != null)
@@ -138,7 +137,10 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
                 Avatar(user, Modifier.size(36.dp).clip(CircleShape))
             }
         }
+    }
 
+    val hero: @Composable (Modifier) -> Unit = { heroModifier ->
+      Column(heroModifier) {
         OrbitHero(
             mode = mode,
             activity = activity,
@@ -182,7 +184,12 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
                 }
             }
         }
+      }
+    }
 
+    // Main content: what people see right now.
+    val cards: @Composable () -> Unit = {
+      Column {
         Spacer(Modifier.height(20.dp))
 
         // What people see.
@@ -209,6 +216,12 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
             }
         }
 
+      }
+    }
+
+    // Supporting content: other detected media, the sources and the battery hint.
+    val support: @Composable () -> Unit = {
+      Column {
         // Other things we can see but aren't showing.
         val shownIds = state.activities.map { it.signalId }.toSet()
         val others = state.signals.filter { it.id !in shownIds }
@@ -294,6 +307,46 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
                     )
                     Spacer(Modifier.width(14.dp))
                     Text(stringResource(R.string.home_battery), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+        }
+      }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 840.dp && maxHeight >= 480.dp) {
+            // Expanded width: Material's supporting-pane layout, 70% main / 30% supporting, 24dp margins and spacer.
+            val heroMax = (maxHeight - 240.dp).coerceAtLeast(240.dp) * 1.15f
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(contentPadding)) {
+                header()
+                Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Column(
+                        Modifier.weight(0.7f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        hero(Modifier.widthIn(max = heroMax))
+                        Box(Modifier.widthIn(max = ReadableWidth)) { cards() }
+                    }
+                    Column(Modifier.weight(0.3f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
+                        support()
+                    }
+                }
+            }
+        } else {
+            // Compact and medium: one column, supporting content below the main content.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(contentPadding)
+                    .padding(bottom = 24.dp),
+            ) {
+                Column(Modifier.readableWidth(NarrowWidth)) {
+                    header()
+                    hero(Modifier)
+                    cards()
+                    support()
                 }
             }
         }

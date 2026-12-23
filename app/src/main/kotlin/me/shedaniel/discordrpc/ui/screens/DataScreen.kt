@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -149,8 +148,13 @@ fun DataScreen(contentPadding: PaddingValues) {
             )
         },
     ) { inner ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        // Material feed: one column on phones, cards flow into columns on expanded widths.
+        val feed = me.shedaniel.discordrpc.ui.components.windowWidthClass() == me.shedaniel.discordrpc.ui.components.WidthClass.EXPANDED
+        androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid(
+            columns = if (feed) androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells.Adaptive(400.dp)
+            else androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells.Fixed(1),
+            modifier = Modifier.fillMaxSize(),
+            verticalItemSpacing = if (feed) 16.dp else 0.dp,
             contentPadding = PaddingValues(
                 top = inner.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,

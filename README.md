@@ -54,6 +54,7 @@ Earlier Android RPC apps keep a full Discord gateway session open all day, recei
 ## Notes
 
 - Orbit sets your status through your own account, like a second Discord client. Your token is stored encrypted with the Android Keystore and is only ever sent to Discord. Automating a user account is against Discord's Terms of Service, so use Orbit at your own risk.
+- Discord binds a token to the client that created it. Orbit signs in through Discord's web page and keeps presenting that same browser identity, so a token pasted from another client (for example the desktop app) may be signed out by Discord.
 - Activities use a widely used public application ID by default. You can set your own (create an application in the Discord developer portal) in *Settings → Discord → Application ID*.
 
 ## Building

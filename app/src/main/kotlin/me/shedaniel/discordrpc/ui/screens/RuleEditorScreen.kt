@@ -135,9 +135,12 @@ private fun newRule(preset: String?): Rule {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RuleEditorScreen(route: Route.RuleEditor) {
+fun RuleEditorScreen(route: Route.RuleEditor, onClose: (() -> Unit)? = null) {
     val graph = LocalContext.current.graph
     val nav = LocalNavigator.current
+    // In a detail pane (list-detail on wide screens) closing clears the selection instead of popping.
+    val inPane = onClose != null
+    val close: () -> Unit = onClose ?: { nav.pop() }
     val haptics = rememberHaptics()
     val stored = remember(route) { route.id?.let { id -> graph.rulesStore.value.rules.firstOrNull { it.id == id } } }
     val original = remember(route) { stored ?: newRule(route.preset) }
@@ -169,7 +172,7 @@ fun RuleEditorScreen(route: Route.RuleEditor) {
             else rs.copy(rules = listOf(r) + rs.rules) // new rules go first: most specific wins
         }
         haptics.confirm()
-        nav.pop()
+        close()
     }
 
     BackHandler(enabled = dirty) { confirmDiscard = true }
@@ -181,15 +184,16 @@ fun RuleEditorScreen(route: Route.RuleEditor) {
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = (if (route.id != null) Modifier.sharedContainer("rule-${route.id}") else Modifier)
+        modifier = (if (route.id != null && !inPane) Modifier.sharedContainer("rule-${route.id}") else Modifier)
             .nestedScroll(scroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             MediumFlexibleTopAppBar(
                 title = { Text(draft.name.ifBlank { defaultName }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = { if (dirty) confirmDiscard = true else nav.pop() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back))
+                    IconButton(onClick = { if (dirty) confirmDiscard = true else close() }) {
+                        if (inPane) Icon(Icons.Rounded.Close, stringResource(R.string.action_close))
+                        else Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back))
                     }
                 },
                 actions = {
@@ -215,6 +219,8 @@ fun RuleEditorScreen(route: Route.RuleEditor) {
                     }
                 },
                 scrollBehavior = scroll,
+                // A pane below the status bar has no insets of its own to pad.
+                windowInsets = if (inPane) androidx.compose.foundation.layout.WindowInsets(0) else TopAppBarDefaults.windowInsets,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
@@ -487,7 +493,7 @@ fun RuleEditorScreen(route: Route.RuleEditor) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text(stringResource(R.string.editor_discard_title)) },
-            confirmButton = { TextButton(onClick = { haptics.reject(); confirmDiscard = false; nav.pop() }) { Text(stringResource(R.string.action_discard)) } },
+            confirmButton = { TextButton(onClick = { haptics.reject(); confirmDiscard = false; close() }) { Text(stringResource(R.string.action_discard)) } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false; save() }) { Text(stringResource(R.string.action_save)) } },
         )
     }
@@ -501,7 +507,7 @@ fun RuleEditorScreen(route: Route.RuleEditor) {
                     haptics.reject()
                     confirmDelete = false
                     graph.rulesStore.update { rs -> rs.copy(rules = rs.rules.filterNot { it.id == draft.id }) }
-                    nav.pop()
+                    close()
                 }) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },

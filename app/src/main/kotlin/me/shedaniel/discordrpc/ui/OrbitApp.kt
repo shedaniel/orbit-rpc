@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import me.shedaniel.discordrpc.graph
+import me.shedaniel.discordrpc.ui.components.readableWidth
 import me.shedaniel.discordrpc.ui.nav.LocalNavigator
 import me.shedaniel.discordrpc.ui.nav.Navigator
 import me.shedaniel.discordrpc.ui.nav.Route
@@ -74,20 +75,28 @@ fun OrbitApp() {
                         },
                         entryProvider = entryProvider {
                             entry<Route.Main> { MainScreen() }
-                            entry<Route.Onboarding> { OnboardingScreen() }
+                            entry<Route.Onboarding> { Readable(me.shedaniel.discordrpc.ui.components.NarrowWidth) { OnboardingScreen() } }
                             entry<Route.Login> { LoginScreen() }
-                            entry<Route.Settings> { SettingsScreen() }
-                            entry<Route.Log> { LogScreen() }
+                            entry<Route.Settings> { Readable { SettingsScreen() } }
+                            entry<Route.Log> { Readable { LogScreen() } }
                             // The editor grows out of its rule card (shared bounds), so the page itself only fades.
                             entry<Route.RuleEditor>(
                                 metadata = NavDisplay.transitionSpec { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(160)) } +
                                     NavDisplay.popTransitionSpec { fadeIn(tween(220)) togetherWith fadeOut(tween(160, 60)) } +
                                     NavDisplay.predictivePopTransitionSpec { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                            ) { RuleEditorScreen(it) }
+                            ) { Readable { RuleEditorScreen(it) } }
                         },
                     )
                 }
             }
         }
+    }
+}
+
+/** Full-screen pages keep a readable width on tablets, centred over the app background. */
+@Composable
+private fun Readable(max: androidx.compose.ui.unit.Dp = me.shedaniel.discordrpc.ui.components.ReadableWidth, content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().readableWidth(max)) { content() }
     }
 }
