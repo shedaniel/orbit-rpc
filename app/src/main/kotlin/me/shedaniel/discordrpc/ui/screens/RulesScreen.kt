@@ -1,6 +1,9 @@
 package me.shedaniel.discordrpc.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -95,20 +98,48 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun RulesScreen(contentPadding: PaddingValues) {
     val nav = LocalNavigator.current
+    val haptics = rememberHaptics()
     if (!useTwoPanes()) {
+        // Narrowed from two panes with a rule open: keep it open, full screen.
+        RuleDrafts.selection?.let { open ->
+            LaunchedEffect(open) {
+                RuleDrafts.selection = null
+                nav.push(open)
+            }
+        }
         // One pane: the editor opens on top (growing out of the card).
         Box(Modifier.fillMaxSize().readableWidth()) { RulesList(contentPadding, selectedId = null, onOpen = { nav.push(it) }) }
         return
     }
     // Expanded width: list-detail. The list keeps a fixed width; the editor fills the rest.
-    var open by rememberSaveable { mutableStateOf(false) }
-    var selId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selPreset by rememberSaveable { mutableStateOf<String?>(null) }
-    val selection = if (open) Route.RuleEditor(selId, selPreset) else null
+    val selection = RuleDrafts.selection
+    // Opening another rule over unsaved edits asks first, like Back does.
+    var pending by remember { mutableStateOf<Route.RuleEditor?>(null) }
+    val open: (Route.RuleEditor) -> Unit = { r ->
+        if (r != selection && RuleDrafts.hasUnsaved(selection)) pending = r else RuleDrafts.selection = r
+    }
+    pending?.let { next ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptics.reject()
+                    RuleDrafts.drafts.remove(selection)
+                    RuleDrafts.selection = next
+                    pending = null
+                }) { Text(stringResource(R.string.action_discard)) }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
     val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Material's 360dp list pane when space is tight, so the editor keeps a usable width.
+    val listWidth = if (maxWidth < 1000.dp) 360.dp else ListPaneWidth
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.width(ListPaneWidth).fillMaxHeight()) {
-            RulesList(contentPadding, selectedId = selId.takeIf { open }, onOpen = { r -> selId = r.id; selPreset = r.preset; open = true })
+        Box(Modifier.width(listWidth).fillMaxHeight()) {
+            RulesList(contentPadding, selectedId = selection?.id, onOpen = open)
         }
         // The list has 16dp of its own padding; with this the panes sit 24dp apart.
         Spacer(Modifier.width(8.dp))
@@ -138,11 +169,12 @@ fun RulesScreen(contentPadding: PaddingValues) {
                 } else {
                     // The pane is a tonal container: let the editor's "surface" be that tone.
                     MaterialTheme(colorScheme = scheme.copy(surface = scheme.surfaceContainerLow)) {
-                        RuleEditorScreen(sel, onClose = { open = false })
+                        RuleEditorScreen(sel, onClose = { RuleDrafts.selection = null })
                     }
                 }
             }
         }
+    }
     }
 }
 

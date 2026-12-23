@@ -140,13 +140,29 @@ fun RuleEditorScreen(route: Route.RuleEditor, onClose: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
     // In a detail pane (list-detail on wide screens) closing clears the selection instead of popping.
     val inPane = onClose != null
-    val close: () -> Unit = onClose ?: { nav.pop() }
+    val closeView: () -> Unit = onClose ?: { nav.pop() }
+    val close: () -> Unit = {
+        RuleDrafts.drafts.remove(route)
+        closeView()
+    }
     val haptics = rememberHaptics()
     val stored = remember(route) { route.id?.let { id -> graph.rulesStore.value.rules.firstOrNull { it.id == id } } }
-    val original = remember(route) { stored ?: newRule(route.preset) }
-    var draft by remember(route) { mutableStateOf(original) }
+    // Unsaved edits survive the editor moving between a pane and a full screen (see RuleDrafts).
+    val kept = remember(route) { RuleDrafts.drafts[route] }
+    val original = remember(route) { stored ?: newRule(route.preset).let { n -> kept?.let { n.copy(id = it.id) } ?: n } }
+    var draft by remember(route) { mutableStateOf(kept ?: original) }
     val isNew = stored == null
     val dirty = draft != original
+    androidx.compose.runtime.SideEffect {
+        if (dirty) RuleDrafts.drafts[route] = draft else RuleDrafts.drafts.remove(route)
+    }
+    // Widened into two panes while open full screen: hand over to the detail pane, edits and all.
+    if (!inPane && me.shedaniel.discordrpc.ui.components.useTwoPanes()) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            RuleDrafts.selection = route
+            nav.pop()
+        }
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickApps by rememberSaveable { mutableStateOf(false) }

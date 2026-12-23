@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import me.shedaniel.discordrpc.ui.components.NarrowWidth
 import me.shedaniel.discordrpc.ui.components.ReadableWidth
 import me.shedaniel.discordrpc.ui.components.readableWidth
+import me.shedaniel.discordrpc.ui.components.useTwoPanes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -314,20 +315,22 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= 840.dp && maxHeight >= 480.dp) {
+        if (useTwoPanes()) {
             // Expanded width: Material's supporting-pane layout, 70% main / 30% supporting, 24dp margins and spacer.
             val heroMax = (maxHeight - 240.dp).coerceAtLeast(240.dp) * 1.15f
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(contentPadding)) {
                 header()
                 Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(
-                        Modifier.weight(0.7f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         hero(Modifier.widthIn(max = heroMax))
                         Box(Modifier.widthIn(max = ReadableWidth)) { cards() }
                     }
-                    Column(Modifier.weight(0.3f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
+                    // 30%, but never so narrow that the tiles' labels break.
+                    val supportWidth = maxOf(this@BoxWithConstraints.maxWidth * 0.3f, 320.dp)
+                    Column(Modifier.width(supportWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
                         support()
                     }
                 }
@@ -342,9 +345,10 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
                     .padding(contentPadding)
                     .padding(bottom = 24.dp),
             ) {
-                Column(Modifier.readableWidth(NarrowWidth)) {
+                Column(Modifier.readableWidth(NarrowWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                     header()
-                    hero(Modifier)
+                    // In a short window (landscape) the hero must leave room for the switch below it.
+                    hero(Modifier.widthIn(max = (this@BoxWithConstraints.maxHeight - 160.dp).coerceAtLeast(200.dp) * 1.15f))
                     cards()
                     support()
                 }
