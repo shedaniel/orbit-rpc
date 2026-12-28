@@ -65,6 +65,9 @@ fun heroMode(connection: ConnectionState, activity: PresenceActivity?): HeroMode
     ConnectionState.LoggedOut -> HeroMode.SIGNED_OUT
 }
 
+/** Width to height of the hero. */
+const val HeroAspect = 1.15f
+
 /**
  * The planet is you: your avatar when nothing is shared, the artwork when something is.
  * The app the activity comes from orbits it as a satellite. State is carried by shape:
@@ -111,7 +114,7 @@ fun OrbitHero(
     )
     val saturation by animateFloatAsState(if (mode == HeroMode.PAUSED || mode == HeroMode.ERROR) 0f else 1f, MaterialTheme.motionScheme.slowEffectsSpec(), label = "sat")
 
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1.15f), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(HeroAspect), contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)
         val planet = side * 0.62f
         val sat = side * 0.17f

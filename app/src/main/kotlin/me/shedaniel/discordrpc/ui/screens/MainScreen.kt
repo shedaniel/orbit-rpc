@@ -20,7 +20,15 @@ import me.shedaniel.discordrpc.ui.components.WidthClass
 import me.shedaniel.discordrpc.ui.components.readableWidth
 import me.shedaniel.discordrpc.ui.components.windowWidthClass
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
@@ -88,9 +96,15 @@ fun MainScreen() {
                 }
             }
         }
+        // The rail already covers the start-side cutout and system bars, so nothing beside it may add them again.
+        // Content only has to clear the end side.
+        val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(
+                if (rail) Modifier.consumeWindowInsets(sides.only(WindowInsetsSides.Start)).windowInsetsPadding(sides.only(WindowInsetsSides.End))
+                else Modifier,
+            ),
             bottomBar = {
                 if (!rail) ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     tabs.forEach { spec ->

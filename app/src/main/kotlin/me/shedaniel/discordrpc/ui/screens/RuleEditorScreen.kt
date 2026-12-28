@@ -195,7 +195,8 @@ fun RuleEditorScreen(route: Route.RuleEditor, onClose: (() -> Unit)? = null) {
 
     // Preview: a live matching signal if there is one, else a sample.
     val live = engine.signals.firstOrNull { RulesEngine.matches(draft.trigger, it) }
-    val signal = live ?: sampleSignal(draft, apps, graph.catalog.mediaApps.value)
+    val mediaApps by graph.catalog.mediaApps.collectAsStateWithLifecycle()
+    val signal = live ?: sampleSignal(draft, apps, mediaApps)
     val preview: PresenceActivity? = RulesEngine.render(draft, signal, null, System.currentTimeMillis())
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()

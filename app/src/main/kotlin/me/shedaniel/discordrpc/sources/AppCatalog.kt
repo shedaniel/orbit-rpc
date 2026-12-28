@@ -91,13 +91,14 @@ class AppCatalog(context: Context, private val scope: CoroutineScope) {
 
     fun refresh() = scheduleReload()
 
+    // The int-flag PackageManager calls work on every version; the typed-flag ones only exist from Android 13.
     private fun reload() {
         try {
             val versions = runCatching {
-                pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0)).associate { it.packageName to it.longVersionCode }
+                pm.getInstalledPackages(0).associate { it.packageName to it.longVersionCode }
             }.getOrDefault(emptyMap())
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val list = pm.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
+            val list = pm.queryIntentActivities(launcher, 0)
                 .map { it.activityInfo.applicationInfo }
                 .distinctBy { it.packageName }
                 .filter { it.packageName != app.packageName }
@@ -141,7 +142,7 @@ class AppCatalog(context: Context, private val scope: CoroutineScope) {
     fun label(packageName: String): String {
         labels[packageName]?.let { return it }
         val l = try {
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))).toString()
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
         } catch (_: PackageManager.NameNotFoundException) {
             return packageName // not cached: it may get installed later
         }.ifBlank { packageName }

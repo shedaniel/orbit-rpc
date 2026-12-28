@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +86,7 @@ import me.shedaniel.discordrpc.sources.Permissions
 import me.shedaniel.discordrpc.ui.components.AppIcon
 import me.shedaniel.discordrpc.ui.components.Avatar
 import me.shedaniel.discordrpc.ui.components.Glyphs
+import me.shedaniel.discordrpc.ui.components.HeroAspect
 import me.shedaniel.discordrpc.ui.components.OrbitHero
 import me.shedaniel.discordrpc.ui.components.PresenceCard
 import me.shedaniel.discordrpc.ui.components.ShapeGlyph
@@ -317,9 +319,14 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (useTwoPanes()) {
             // Expanded width: Material's supporting-pane layout, 70% main / 30% supporting, 24dp margins and spacer.
-            val heroMax = (maxHeight - 240.dp).coerceAtLeast(240.dp) * 1.15f
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(contentPadding)) {
                 header()
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                // 30%, but never so narrow that the tiles' labels break.
+                val supportWidth = maxOf(maxWidth * 0.3f, 320.dp)
+                // The hero gives way so the switch (56dp), the gaps (20 + 24dp) and one activity card fit without scrolling.
+                val card = 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val heroMax = (maxHeight - 100.dp - card).coerceAtLeast(200.dp) * HeroAspect + 48.dp // its side padding
                 Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
@@ -328,11 +335,10 @@ fun HomeScreen(contentPadding: PaddingValues, onOpenTab: (Tab) -> Unit) {
                         hero(Modifier.widthIn(max = heroMax))
                         Box(Modifier.widthIn(max = ReadableWidth)) { cards() }
                     }
-                    // 30%, but never so narrow that the tiles' labels break.
-                    val supportWidth = maxOf(this@BoxWithConstraints.maxWidth * 0.3f, 320.dp)
                     Column(Modifier.width(supportWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
                         support()
                     }
+                }
                 }
             }
         } else {
