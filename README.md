@@ -4,6 +4,16 @@
 
 Discord Rich Presence for Android. Orbit shows what you're listening to, watching and playing on your Discord profile, built with Jetpack Compose and Material 3 Expressive (Monet colours included).
 
+<p>
+  <img src="assets/screenshots/now.webp" width="24%" alt="Now screen: a song's artwork with an orbit around it, live on Discord">
+  <img src="assets/screenshots/rules.webp" width="24%" alt="Rules list: games, music, podcasts, video and apps">
+  <img src="assets/screenshots/rule.webp" width="24%" alt="Editing the Music rule with a live preview">
+  <img src="assets/screenshots/now-dark.webp" width="24%" alt="Now screen in dark theme">
+</p>
+<p>
+  <img src="assets/screenshots/tablet.webp" width="98%" alt="Rules on a tablet: the list and the open rule side by side">
+</p>
+
 - **Media**: any app with a media session (Spotify, YouTube Music, YouTube, Netflix, podcast players and so on). It tells music, video and podcasts apart, so you get *Listening to* or *Watching* accordingly, and you can override this per app.
 - **Games and apps**: shows *Playing X* with the app's icon while a game (or any app you pick) is open.
 - **Spotify Connect**: optionally shows Spotify playback happening on other devices (speakers, PC, TV).
