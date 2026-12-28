@@ -12,7 +12,9 @@ Discord Rich Presence for Android. Orbit shows what you're listening to, watchin
 
 ## Install
 
-Use [Obtainium](https://github.com/ImranR98/Obtainium): add `https://github.com/shedaniel/orbit-rpc` as a GitHub source. Releases are signed with the same key every time. Its SHA-256 certificate fingerprint is:
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/shedaniel/orbit-rpc"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" height="54" alt="Get it on Obtainium"></a>
+
+With [Obtainium](https://github.com/ImranR98/Obtainium) installed, tap the badge on your phone, or add `https://github.com/shedaniel/orbit-rpc` as a GitHub source yourself. Releases are signed with the same key every time. Its SHA-256 certificate fingerprint is:
 
 ```
 D4:43:A6:7D:FE:CA:06:C9:04:7C:34:DA:34:18:DA:46:93:0E:69:49:CB:29:EA:F4:48:47:C6:FC:7F:77:6C:15
