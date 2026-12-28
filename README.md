@@ -77,4 +77,8 @@ Earlier Android RPC apps keep a full Discord gateway session open all day, recei
 
 Pushing a `v*` tag builds a signed release APK and publishes it to GitHub Releases. The version name comes from the tag and the version code from the commit count. Signing uses the `ORBIT_*` repository secrets, or a local `keystore.properties`.
 
-Google Sans Flex is used under the SIL Open Font License (see `licenses/`).
+## License
+
+Copyright 2026 shedaniel. Orbit is licensed under the [Apache License 2.0](LICENSE) and comes without warranty of any kind.
+
+The bundled Google Sans Flex font is under the SIL Open Font License (see [`licenses/`](licenses/GoogleSansFlex-OFL.txt)). Orbit isn't affiliated with Discord.
